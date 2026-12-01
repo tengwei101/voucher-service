@@ -64,16 +64,14 @@ Each test creates its own campaign, so the tests don't depend on each other.
 
 ## Reflection
 
-_Draft written by the AI agent that did the work. The author still needs to review and edit it._
-
-The code was written by AI coding agents (Claude Code), which I directed and reviewed.
+I did this with a small team of Claude Code agents: an orchestrator agent that split up the work and reviewed it, and an engineer agent that wrote the code and tests. "The agent" below means that engineer agent.
 
 - **What did you get wrong first, and how did you notice?**
-  The first version of the limit was a plain "count the user's redemptions, then save" with no transaction. All the single-threaded tests passed, so it looked done. I didn't trust it for a redeem endpoint, so I wrote a test that fires 12 redeems at once for the same user against a limit of 2. All 12 succeeded. That showed the check and the write were interleaving across requests. Locking the campaign row inside a transaction brought it down to exactly 2.
+  The first version of the limit was a plain "count the user's redemptions, then save" with no transaction. All the single-threaded tests passed, so it looked done. The agent didn't trust that for a redeem endpoint and added a test that fires 12 redeems at once for the same user against a limit of 2. All 12 succeeded, which showed the check and the write were interleaving across requests. Locking the campaign row inside a transaction brought it down to exactly 2. The orchestrator then re-ran the full suite (11/11) before signing it off.
 
 - **Which AI suggestion did you reject, and why?**
-  _Author: replace this if you overruled the agent somewhere; the draft below covers only choices made inside the agent's own session._
-  The agent weighed two options it then set aside. One was replacing the audit client with a mock in tests. In Spring Boot that starts a second application context, which re-runs `schema.sql` and drops and reseeds the shared in-memory database under the other tests, so the tests create their own data instead. The other was also fixing the race where two users redeem the same voucher at once. It's a real bug, but it doesn't break the per-user limit and the brief said to keep the change proportionate, so it went into this file instead of the code.
+  Early on, the orchestrator recommended that I write the code myself in a single session, so the AI log would be one raw transcript and I would know the change in detail. I didn't take that and let the agent team build it, because [your reason]. The cost is that the AI log is spread across several agent sessions.
+  Inside the build, the agent also set aside two of its own options. Mocking the audit client in tests would start a second Spring context, which re-runs `schema.sql` and wipes the shared in-memory database under the other tests, so the tests create their own data instead. Fixing the race where two users redeem the same voucher at once is a real bug, but it doesn't break the per-user limit, so it is listed above instead of fixed.
 
 - **What took you longest?**
-  The concurrency part: writing the parallel test, confirming it failed, choosing where the lock should live, and then realising the lock created a new problem. The audit HTTP call has no timeout and was now running while the campaign row was locked, so one slow audit call would block every redeem in that campaign. Moving the call to after the commit fixed that. The other decision that needed thought was whether a voided redemption counts toward the limit. I decided it doesn't, because a void reads as a reversal, but that is still a product question.
+  The concurrency work: writing the parallel test, confirming it failed, choosing where the lock should live, and then spotting that the lock created a new problem. The audit HTTP call has no timeout and was now running while the campaign row was locked, so one slow audit call would block every redeem in that campaign. Moving the call to after the commit fixed that. The other decision that needed thought was whether a voided redemption counts toward the limit. We decided it doesn't, because a void reads as a reversal, but that is still a product question.
