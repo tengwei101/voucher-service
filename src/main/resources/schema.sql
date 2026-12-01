@@ -30,3 +30,6 @@ CREATE TABLE redemption (
     user_id     VARCHAR(80) NOT NULL,
     created_at  TIMESTAMP   NOT NULL
 );
+
+-- Per-user limit check counts by (campaign_id, user_id) on every redeem.
+CREATE INDEX idx_redemption_campaign_user ON redemption (campaign_id, user_id);

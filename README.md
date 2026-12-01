@@ -22,6 +22,12 @@ H2 in-memory DB, seeded from `src/main/resources/schema.sql` + `data.sql` on sta
 | GET | `/campaigns/{id}/stats` | Stock + redemption counts |
 | GET | `/campaigns/by-client/{clientCode}/stats` | Same, per client |
 
+## Per-user redemption limit
+
+Each campaign has `max_redemptions_per_user` (default `2`). A redeem that
+would take a user past it returns `result: FAILED` with a message naming the
+limit. Redemptions whose voucher was later voided do not count.
+
 ## Sample data
 
 Campaign 1 (`ACME`, "Raya Flash Deal") — vouchers `RAYA-0001` … `RAYA-0006`
