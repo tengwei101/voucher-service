@@ -7,6 +7,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -110,6 +117,40 @@ class RedemptionLimitTest {
         voucherService.voidVoucher(first);
 
         assertEquals("OK", voucherService.redeem(voucher(c), "grace").getResult());
+    }
+
+    /** Same user fires many redeems at once on different vouchers: only `limit` may succeed. */
+    @Test
+    void concurrentRedeemsBySameUserCannotExceedLimit() throws Exception {
+        int attempts = 12;
+        long c = campaignWithLimit(attempts, 2);
+        List<String> codes = new ArrayList<>();
+        for (int i = 0; i < attempts; i++) {
+            codes.add(voucher(c));
+        }
+
+        ExecutorService pool = Executors.newFixedThreadPool(attempts);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<String>> results = new ArrayList<>();
+        for (String code : codes) {
+            results.add(pool.submit(() -> {
+                start.await();
+                return voucherService.redeem(code, "mallory").getResult();
+            }));
+        }
+        start.countDown();
+
+        int ok = 0;
+        for (Future<String> f : results) {
+            if ("OK".equals(f.get(30, TimeUnit.SECONDS))) {
+                ok++;
+            }
+        }
+        pool.shutdown();
+
+        assertEquals(2, ok);
+        assertEquals(attempts - 2, jdbc.queryForObject(
+                "SELECT remaining_stock FROM campaign WHERE id = ?", Integer.class, c));
     }
 
     /**

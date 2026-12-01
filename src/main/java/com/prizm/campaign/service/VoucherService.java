@@ -11,6 +11,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Date;
 
@@ -31,6 +34,7 @@ public class VoucherService {
     @Autowired
     private AuditClient auditClient;
 
+    @Transactional
     public RedeemResponse redeem(String code, String userId) {
 
         Voucher voucher = voucherRepository.findByCode(code);
@@ -46,7 +50,8 @@ public class VoucherService {
             return RedeemResponse.fail("Voucher is void");
         }
 
-        Campaign campaign = campaignRepository.findById(voucher.getCampaignId()).get();
+        // Lock first: the limit count below must not race another redeem by the same user.
+        Campaign campaign = campaignRepository.findByIdForUpdate(voucher.getCampaignId()).get();
 
         if (!campaign.isActive()) {
             return RedeemResponse.fail("Campaign is not active");
@@ -74,11 +79,20 @@ public class VoucherService {
                 voucher.getId(), campaign.getId(), userId, new Date());
         redemptionRepository.save(redemption);
 
-        try {
-            auditClient.recordRedemption(campaign.getClientCode(), voucher.getCode(), userId);
-        } catch (Exception e) {
-            log.error("audit call failed");
-        }
+        // Audit after commit: the HTTP call has no timeout and must not run while
+        // the campaign row lock is held, or one slow call stalls the whole campaign.
+        String clientCode = campaign.getClientCode();
+        String voucherCode = voucher.getCode();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    auditClient.recordRedemption(clientCode, voucherCode, userId);
+                } catch (Exception e) {
+                    log.error("audit call failed");
+                }
+            }
+        });
 
         return RedeemResponse.ok(voucher.getCode(), campaign.getRemainingStock());
     }
