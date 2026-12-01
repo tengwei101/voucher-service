@@ -56,6 +56,12 @@ public class VoucherService {
             return RedeemResponse.fail("Campaign out of stock");
         }
 
+        int limit = campaign.getMaxRedemptionsPerUser();
+        if (redemptionRepository.countCountedRedemptions(campaign.getId(), userId) >= limit) {
+            return RedeemResponse.fail("Per-user redemption limit reached: a user may redeem at most "
+                    + limit + " voucher(s) in this campaign");
+        }
+
         voucher.setStatus("REDEEMED");
         voucher.setRedeemedBy(userId);
         voucher.setRedeemedAt(new Date());
